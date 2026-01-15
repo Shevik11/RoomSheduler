@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # Backend з hot reload для development
   backend:

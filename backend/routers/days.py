@@ -78,9 +78,15 @@ async def get_days(
 
 @router.delete("/days/cache/clear")
 async def clear_days_cache(redis_client: redis.Redis = Depends(get_redis)):
-    # clear cache for days
-    # delete all keys starting with "days_cache:"
-    keys = await redis_client.keys("days_cache:*")
+    """Clear days cache using scan_iter for better performance."""
+    keys = []
+    async for key in redis_client.scan_iter(match="days_cache:*"):
+        keys.append(key)
+    
     if keys:
-        await redis_client.delete(*keys)
+        # Delete in batches
+        batch_size = 100
+        for i in range(0, len(keys), batch_size):
+            batch = keys[i:i + batch_size]
+            await redis_client.delete(*batch)
     return {"message": f"Cleared {len(keys)} cache entries"}
