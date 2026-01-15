@@ -9,40 +9,46 @@ const httpClient: AxiosInstance = axios.create({
   },
 });
 
-// Додаємо перехоплювач запитів
+// Request interceptor - only log errors in production
 httpClient.interceptors.request.use(
   (config) => {
-    console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`, {
-      params: config.params,
-      data: config.data,
-    });
+    // Only log in development
+    if (import.meta.env.DEV) {
+      console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`, {
+        params: config.params,
+        data: config.data,
+      });
+    }
     return config;
   },
   (error) => {
+    // Always log errors
     console.error("Request Error:", error);
     return Promise.reject(error instanceof Error ? error : new Error(String(error)));
   },
 );
 
-// Покращуємо перехоплювач відповідей
+// Response interceptor - only log errors in production
 httpClient.interceptors.response.use(
   (response: AxiosResponse) => {
-    console.log(
-      `API Response: ${response.config.method?.toUpperCase()} ${response.config.url}`,
-      {
-        status: response.status,
-        data: response.data,
-      },
-    );
+    // Only log in development
+    if (import.meta.env.DEV) {
+      console.log(
+        `API Response: ${response.config.method?.toUpperCase()} ${response.config.url}`,
+        {
+          status: response.status,
+        },
+      );
+    }
     return response;
   },
   (error: AxiosError) => {
+    // Always log errors
     console.error("API Error:", {
       url: error.config?.url,
       method: error.config?.method?.toUpperCase(),
       status: error.response?.status,
       statusText: error.response?.statusText,
-      data: error.response?.data,
       message: error.message,
     });
     return Promise.reject(error instanceof Error ? error : new Error(String(error)));
