@@ -15,17 +15,7 @@ else:
     # Fallback for local development
     SQLALCHEMY_DATABASE_URL = f"postgresql://{os.getenv('POSTGRES_USER', 'postgres')}:{os.getenv('POSTGRES_PASSWORD', 'postgres')}@{os.getenv('POSTGRES_HOST', 'localhost')}:{os.getenv('POSTGRES_PORT', '5432')}/{os.getenv('POSTGRES_DB', 'roomscheduler')}"
 
-# DB engine with resilient settings to survive sleeps/pauses and stale connections
-# - pool_pre_ping: validates connections before using them and reconnects if dead
-# - pool_recycle: recycles connections periodically to avoid server side timeouts
-# - pool_size / max_overflow: small but reasonable defaults for API load
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    pool_pre_ping=True,
-    pool_recycle=300,  # seconds
-    pool_size=5,
-    max_overflow=10,
-)
+engine = create_engine(SQLALCHEMY_DATABASE_URL)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

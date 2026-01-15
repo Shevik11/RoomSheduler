@@ -109,17 +109,10 @@ async def get_all_teachers(
 
 @router.delete("/cache/clear")
 async def clear_teachers_cache(redis_client: redis.Redis = Depends(get_redis)):
-    """Clear teachers cache using scan_iter for better performance."""
-    keys = []
-    async for key in redis_client.scan_iter(match="teachers_suggestions:*"):
-        keys.append(key)
-    async for key in redis_client.scan_iter(match="teachers_all_teachers"):
-        keys.append(key)
-    
+
+    keys = await redis_client.keys("teachers_suggestions:*")
+    all_teachers_key = await redis_client.keys("teachers_all_teachers")
+    keys.extend(all_teachers_key)
     if keys:
-        # Delete in batches
-        batch_size = 100
-        for i in range(0, len(keys), batch_size):
-            batch = keys[i:i + batch_size]
-            await redis_client.delete(*batch)
+        await redis_client.delete(*keys)
     return {"message": f"Cleared {len(keys)} cache entries"}

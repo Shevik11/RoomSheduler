@@ -4,7 +4,7 @@ import logging
 from typing import List
 
 import redis.asyncio as redis
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import distinct
 from sqlalchemy.orm import Session
 
@@ -170,17 +170,9 @@ async def get_group_free_slots(
 
 @router.delete("/cache/clear")
 async def clear_groups_cache(redis_client: redis.Redis = Depends(get_redis)):
-    """Clear groups cache using scan_iter for better performance."""
-    keys = []
-    async for key in redis_client.scan_iter(match="groups_suggestions:*"):
-        keys.append(key)
-    async for key in redis_client.scan_iter(match="groups_all_groups"):
-        keys.append(key)
-    
+    keys = await redis_client.keys("groups_suggestions:*")
+    all_groups_key = await redis_client.keys("groups_all_groups")
+    keys.extend(all_groups_key)
     if keys:
-        # Delete in batches
-        batch_size = 100
-        for i in range(0, len(keys), batch_size):
-            batch = keys[i:i + batch_size]
-            await redis_client.delete(*batch)
+        await redis_client.delete(*keys)
     return {"message": f"Cleared {len(keys)} cache entries"}

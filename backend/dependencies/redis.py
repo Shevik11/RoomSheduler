@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Optional
+from functools import lru_cache
 
 import redis.asyncio as redis
 from dotenv import load_dotenv
@@ -17,91 +17,58 @@ REDIS_USERNAME = os.getenv("REDIS_USERNAME")
 
 REDIS_DISABLED = os.getenv("REDIS_DISABLED", "false").lower() == "true"
 
-# Global Redis connection pool
-_redis_pool: Optional[redis.Redis] = None
+# Redis connection settings
+REDIS_SETTINGS = {
+    "host": REDIS_HOST,
+    "port": REDIS_PORT,
+    "username": REDIS_USERNAME,
+    "password": REDIS_PASSWORD,
+    "decode_responses": True,
+    "socket_connect_timeout": 5,
+    "socket_timeout": 5,
+    "retry_on_timeout": True,
+    "health_check_interval": 30,
+}
 
 
-async def init_redis_pool():
-    """Initialize Redis connection pool on application startup."""
-    global _redis_pool
-    if REDIS_DISABLED:
-        logger.warning("Redis is disabled")
-        return
-    
+@lru_cache()
+def get_redis():
     try:
-        _redis_pool = redis.ConnectionPool(
-            host=REDIS_HOST,
-            port=REDIS_PORT,
-            username=REDIS_USERNAME,
-            password=REDIS_PASSWORD,
-            decode_responses=True,
-            socket_connect_timeout=5,
-            socket_timeout=5,
-            retry_on_timeout=True,
-            health_check_interval=30,
-            max_connections=50,
-        )
-        # Test connection
-        client = redis.Redis(connection_pool=_redis_pool)
-        await client.ping()
-        logger.info("Redis connection pool initialized successfully")
+        return redis.Redis(**REDIS_SETTINGS)
     except Exception as e:
-        logger.error(f"Failed to initialize Redis connection pool: {e}")
-        _redis_pool = None
+        logger.error(f"Failed to create Redis client: {e}")
         raise
 
 
-async def close_redis_pool():
-    """Close Redis connection pool on application shutdown."""
-    global _redis_pool
-    if _redis_pool:
-        await _redis_pool.aclose()
-        _redis_pool = None
-        logger.info("Redis connection pool closed")
-
-
-def get_redis_client() -> redis.Redis:
-    """Get Redis client from connection pool (synchronous for backwards compatibility)."""
-    if REDIS_DISABLED or _redis_pool is None:
-        raise RuntimeError("Redis is not available")
-    return redis.Redis(connection_pool=_redis_pool)
-
-
-async def get_redis_async() -> redis.Redis:
-    """Get Redis client from connection pool (async)."""
-    if REDIS_DISABLED or _redis_pool is None:
-        raise RuntimeError("Redis is not available")
-    return redis.Redis(connection_pool=_redis_pool)
+async def get_redis_async():
+    try:
+        client = redis.Redis(**REDIS_SETTINGS)
+        # Verify the connection is working with a ping
+        await client.ping()
+        return client
+    except Exception as e:
+        logger.error(f"Failed to create async Redis client: {e}")
+        raise
 
 
 async def get_redis_dependency():
-    """FastAPI dependency to get Redis client."""
-    if REDIS_DISABLED or _redis_pool is None:
-        logger.warning("Redis is disabled or not initialized, returning None")
-        yield None
-        return
-    
+    redis_client = None
     try:
-        redis_client = redis.Redis(connection_pool=_redis_pool)
+        redis_client = await get_redis_async()
         yield redis_client
     except Exception as e:
         logger.error(f"Redis dependency failed: {e}")
         raise
-
-
-# Backwards compatibility alias
-async def get_redis():
-    """Backwards compatibility function."""
-    return await get_redis_async()
+    finally:
+        if redis_client:
+            await redis_client.close()
 
 
 async def health_check():
-    """Check Redis health status."""
-    if REDIS_DISABLED or _redis_pool is None:
-        return False
     try:
-        redis_client = redis.Redis(connection_pool=_redis_pool)
+        redis_client = await get_redis_async()
         await redis_client.ping()
+        await redis_client.close()
         return True
     except Exception as e:
         logger.error(f"Redis health check failed: {e}")
@@ -109,13 +76,10 @@ async def health_check():
 
 
 async def safe_redis_operation(operation, fallback_value=None):
-    """Safely execute Redis operation with error handling."""
-    if REDIS_DISABLED or _redis_pool is None:
-        logger.warning("Redis is not available, returning fallback value")
-        return fallback_value
     try:
-        redis_client = redis.Redis(connection_pool=_redis_pool)
+        redis_client = await get_redis_async()
         result = await operation(redis_client)
+        await redis_client.close()
         return result
     except Exception as e:
         logger.error(f"Redis operation failed: {e}")
